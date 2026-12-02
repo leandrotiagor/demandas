@@ -91,6 +91,9 @@ th{background:var(--dk);color:#fff}
 textarea{width:100%;min-height:110px;resize:vertical;font:13.5px/1.5 ui-monospace,Consolas,monospace}
 .item{background:var(--cd);border:1px solid var(--ln);border-radius:10px;padding:14px;margin-bottom:12px}
 .txt{background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;font:13px/1.5 ui-monospace,Consolas,monospace;margin-top:8px}
+@media(min-width:0){.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px;align-items:start}.agrid .item{margin:0;min-width:0}}
+.alca{cursor:grab;user-select:none;font-size:20px;line-height:1;padding:2px 6px;border:1px solid var(--ln);border-radius:6px;color:var(--mu)}
+.item.arrastando{opacity:.45}.item.alvo{outline:3px dashed var(--tl);outline-offset:2px}
 input.chk{width:18px;height:18px;padding:0;accent-color:var(--tl);cursor:pointer}
 .selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
 .selbar span{color:var(--mu)}
@@ -743,7 +746,7 @@ async function showArquivos(){
 
 async function listarArquivos(){
   const box = $('#arq'); if (!box) return;
-  const { data, error } = await sb.from('arquivos').select('*').order('criado_em', { ascending:false });
+  const { data, error } = await sb.from('arquivos').select('*').order('ordem', { ascending:true }).order('criado_em', { ascending:false });
   if (error) { box.innerHTML = `<div class="empty">Erro ao carregar: ${esc(error.message)}</div>`; return; }
   const pode = can('gerenciar_arquivos');
   box.innerHTML = `${pode ? `<div class="panel"><h3>Publicar arquivo ou texto</h3>
@@ -754,53 +757,90 @@ async function listarArquivos(){
     <p style="margin:10px 0 0;color:var(--mu)">Preencha o arquivo, o texto ou os dois. Por segurança, não são aceitos executáveis, scripts, HTML e SVG.</p></form></div>` : ''}
     <div class="panel"><h3>Disponíveis para todos (${data.length})</h3>
     ${data.length ? `<div class="row" style="margin-bottom:12px"><label style="max-width:360px">Buscar<input id="aq" placeholder="Buscar por título, nome do arquivo ou texto"></label></div>` : ''}
-    <div id="alista"></div></div>`;
+    ${pode && data.length > 1 ? '<p id="adica" style="margin:0 0 12px;color:var(--mu)">Para mudar a posição, arraste pelo ícone ⠿ ou use os botões ◀ ▶. A ordem vale para todos os usuários.</p>' : ''}
+    <div id="alista" class="agrid"></div></div>`;
 
   const desenhar = () => {
-    const q = ($('#aq')?.value || '').toLowerCase();
+    const q = ($('#aq')?.value || '').trim().toLowerCase(), filtrando = !!q;
     const L = data.filter(r => !q || `${r.titulo} ${r.nome_arquivo || ''} ${r.texto || ''}`.toLowerCase().includes(q));
-    $('#alista').innerHTML = !data.length ? '<div class="empty">Nenhum arquivo ou texto publicado ainda.</div>'
-      : !L.length ? '<div class="empty">Nada encontrado para esta busca.</div>'
-      : L.map(r => `<div class="item" data-id="${r.id}">
-        <div class="row" style="justify-content:space-between;align-items:flex-start">
-          <div><b style="font-size:15px">${esc(r.titulo)}</b><div class="d" style="display:block">${esc(r.enviado_por)} · ${new Date(r.criado_em).toLocaleDateString('pt-BR')}</div></div>
-          <div class="row">${r.arquivo_path ? '<button class="btn sm" data-a="baixar">Baixar arquivo</button>' : ''}${r.texto ? '<button class="btn sec sm" data-a="copiar">Copiar texto</button>' : ''}${pode ? '<button class="btn red sm" data-a="del">Excluir</button>' : ''}</div></div>
-        ${r.arquivo_path ? `<div class="d" style="display:block;margin-top:6px">Arquivo: ${esc(r.nome_arquivo)} · ${tam(r.tamanho)}</div>` : ''}
-        ${r.texto ? `<div class="txt">${esc(r.texto)}</div>` : ''}</div>`).join('');
+    if ($('#adica')) $('#adica').style.display = filtrando ? 'none' : '';
+    $('#alista').innerHTML = !data.length ? '<div class="empty" style="grid-column:1/-1">Nenhum arquivo ou texto publicado ainda.</div>'
+      : !L.length ? '<div class="empty" style="grid-column:1/-1">Nada encontrado para esta busca.</div>'
+      : L.map(r => { const pos = data.indexOf(r); return `<div class="item" data-id="${r.id}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+          <div style="min-width:0"><b style="font-size:15px;overflow-wrap:anywhere">${esc(r.titulo)}</b>
+          <div class="d" style="display:block">${esc(r.enviado_por)} · ${new Date(r.criado_em).toLocaleDateString('pt-BR')}${r.atualizado_em ? ` · editado por ${esc(r.atualizado_por || '')} em ${new Date(r.atualizado_em).toLocaleDateString('pt-BR')}` : ''}</div></div>
+          ${pode && !filtrando && data.length > 1 ? '<span class="alca" draggable="true" title="Arraste para reordenar" aria-label="Arraste para reordenar">⠿</span>' : ''}</div>
+        ${r.arquivo_path ? `<div class="d" style="display:block;margin-top:8px">Arquivo: ${esc(r.nome_arquivo)} · ${tam(r.tamanho)}</div>` : ''}
+        ${r.texto ? `<div class="txt">${esc(r.texto)}</div>` : ''}
+        <div class="row" style="margin-top:10px">${r.arquivo_path ? '<button class="btn sm" data-a="baixar">Baixar arquivo</button>' : ''}${r.texto ? '<button class="btn sec sm" data-a="copiar">Copiar texto</button>' : ''}</div>
+        ${pode ? `<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ln)">
+          ${!filtrando && data.length > 1 ? `<button class="btn sec sm" data-a="antes" ${pos === 0 ? 'disabled' : ''} aria-label="Mover para antes" title="Mover para antes">◀</button><button class="btn sec sm" data-a="depois" ${pos === data.length - 1 ? 'disabled' : ''} aria-label="Mover para depois" title="Mover para depois">▶</button>` : ''}
+          <button class="btn sec sm" data-a="editar">Editar</button><button class="btn red sm" data-a="del">Excluir</button></div>` : ''}</div>`; }).join('');
   };
   desenhar();
   $('#aq')?.addEventListener('input', desenhar);
 
+  // --- reordenar ---
+  const mover = async (de, para) => {
+    if (para < 0 || para >= data.length || de === para || de < 0) return;
+    const [x] = data.splice(de, 1); data.splice(para, 0, x);
+    data.forEach((r, i) => { r.ordem = i; });
+    desenhar();
+    const { error } = await sb.rpc('reordenar_arquivos', { p_ids: data.map(r => r.id) });
+    if (error) { toast('Não foi possível salvar a ordem: ' + error.message, true); listarArquivos(); } else toast('Ordem salva.');
+  };
+  let arrastando = null;
+  box.ondragstart = e => {
+    const h = e.target.closest?.('.alca'); if (!h) return;
+    const it = h.closest('.item'); arrastando = it.dataset.id;
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', arrastando);
+    try { e.dataTransfer.setDragImage(it, 20, 20); } catch (er) {}
+    it.classList.add('arrastando');
+  };
+  box.ondragover = e => {
+    if (!arrastando) return;
+    const it = e.target.closest('.item'); if (!it) return;
+    e.preventDefault(); $$('.item.alvo', box).forEach(x => x.classList.remove('alvo'));
+    if (it.dataset.id !== arrastando) it.classList.add('alvo');
+  };
+  box.ondrop = e => {
+    if (!arrastando) return;
+    e.preventDefault();
+    const it = e.target.closest('.item'), de = data.findIndex(r => r.id === arrastando);
+    const para = it ? data.findIndex(r => r.id === it.dataset.id) : -1;
+    arrastando = null;
+    if (para >= 0) mover(de, para); else desenhar();
+  };
+  box.ondragend = () => { arrastando = null; $$('.item.alvo, .item.arrastando', box).forEach(x => x.classList.remove('alvo', 'arrastando')); };
+
+  // --- publicar ---
   $('#af')?.addEventListener('submit', async e => {
     e.preventDefault();
     const f = $('#af-a').files[0], texto = $('#af-x').value.trim(), b = $('#af-b');
     let path = null;
     try {
       if (!f && !texto) throw new Error('Anexe um arquivo ou escreva um texto.');
-      if (f) {
-        if (BLOQUEADOS.test(f.name)) throw new Error('Este tipo de arquivo não é permitido por segurança.');
-        if (f.size > MAX_ARQ) throw new Error('O arquivo tem mais de 50 MB.');
-        if (f.size === 0) throw new Error('O arquivo está vazio.');
-      }
+      if (f) validarArquivo(f);
       b.disabled = true; b.textContent = 'Publicando…';
-      if (f) {
-        path = `${novoId()}/${nomeStorage(f.name)}`;
-        const up = await sb.storage.from(BUCKET_ARQ).upload(path, f, { contentType: f.type || 'application/octet-stream', upsert:false });
-        if (up.error) throw up.error;
-      }
+      if (f) path = await enviarArquivo(f);
       const ins = await sb.from('arquivos').insert({
-        titulo: $('#af-t').value.trim(), texto: texto || null,
+        titulo: $('#af-t').value.trim(), texto: texto || null, ordem: data.length ? Math.min(...data.map(r => r.ordem)) - 1 : 0,
         arquivo_path: path, nome_arquivo: f ? f.name : null, tamanho: f ? f.size : 0, enviado_por: me.usuario });
       if (ins.error) { if (path) await sb.storage.from(BUCKET_ARQ).remove([path]); throw ins.error; }
       toast('Publicado.'); listarArquivos();
     } catch (er) { toast('Não foi possível publicar: ' + er.message, true); b.disabled = false; b.textContent = 'Publicar'; }
   });
 
+  // --- ações dos cartões ---
   box.onclick = async e => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const r = data.find(x => x.id === b.closest('.item').dataset.id); if (!r) return;
     try {
       if (b.dataset.a === 'copiar') return await copiarTexto(r.texto);
+      if (b.dataset.a === 'antes') return mover(data.indexOf(r), data.indexOf(r) - 1);
+      if (b.dataset.a === 'depois') return mover(data.indexOf(r), data.indexOf(r) + 1);
+      if (b.dataset.a === 'editar') return editarArquivo(r);
       if (b.dataset.a === 'baixar') {
         const { data: blob, error } = await sb.storage.from(BUCKET_ARQ).download(r.arquivo_path);
         if (error) throw new Error('Não consegui baixar: ' + error.message);
@@ -815,6 +855,52 @@ async function listarArquivos(){
       }
     } catch (er) { toast(er.message, true); }
   };
+}
+
+function validarArquivo(f){
+  if (BLOQUEADOS.test(f.name)) throw new Error('Este tipo de arquivo não é permitido por segurança.');
+  if (f.size > MAX_ARQ) throw new Error('O arquivo tem mais de 50 MB.');
+  if (f.size === 0) throw new Error('O arquivo está vazio.');
+}
+async function enviarArquivo(f){
+  const path = `${novoId()}/${nomeStorage(f.name)}`;
+  const up = await sb.storage.from(BUCKET_ARQ).upload(path, f, { contentType: f.type || 'application/octet-stream', upsert:false });
+  if (up.error) throw up.error;
+  return path;
+}
+
+// Editar um item: título, texto, substituir o arquivo (novo envio) ou remover o arquivo
+function editarArquivo(r){
+  const d = abrirDialog(`<h3 class="serif" style="font-size:22px;margin-bottom:10px">Editar</h3>
+    <form id="ef"><label>Qual arquivo é? (título / identificação)<input id="ef-t" required minlength="2" maxlength="150" value="${esc(r.titulo)}"></label>
+    <label style="margin-top:10px">Conteúdo de texto<textarea id="ef-x" maxlength="20000">${esc(r.texto || '')}</textarea></label>
+    <div style="margin-top:12px"><b>Arquivo</b>
+      <div class="d" style="display:block;margin:2px 0 6px">${r.arquivo_path ? 'Atual: ' + esc(r.nome_arquivo) + ' · ' + tam(r.tamanho) : 'Nenhum arquivo anexado'}</div>
+      <label>${r.arquivo_path ? 'Substituir por um novo arquivo (novo envio)' : 'Anexar um arquivo'}<input id="ef-a" type="file"></label>
+      ${r.arquivo_path ? '<label style="display:flex;flex-direction:row;gap:8px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" class="chk" id="ef-r"> Remover o arquivo atual (fica só o texto)</label>' : ''}</div>
+    <p class="err" id="ef-e" role="alert"></p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn sec" id="ef-c">Cancelar</button><button class="btn" type="submit" id="ef-s">Salvar</button></div></form>`);
+  $('#ef-c', d).onclick = () => d.close();
+  $('#ef', d).addEventListener('submit', async e => {
+    e.preventDefault();
+    const bt = $('#ef-s', d), erro = $('#ef-e', d), nf = $('#ef-a', d).files[0], remover = !!$('#ef-r', d)?.checked;
+    const texto = $('#ef-x', d).value.trim();
+    let novoPath = null;
+    try {
+      let arquivo_path = r.arquivo_path, nome_arquivo = r.nome_arquivo, tamanho = r.tamanho;
+      if (nf) { validarArquivo(nf); }
+      else if (remover) { arquivo_path = null; nome_arquivo = null; tamanho = 0; }
+      if (!nf && !arquivo_path && !texto) throw new Error('O item precisa ter um arquivo ou um texto.');
+      bt.disabled = true; bt.textContent = 'Salvando…';
+      if (nf) { novoPath = await enviarArquivo(nf); arquivo_path = novoPath; nome_arquivo = nf.name; tamanho = nf.size; }
+      const { data: up, error } = await sb.from('arquivos').update({
+        titulo: $('#ef-t', d).value.trim(), texto: texto || null, arquivo_path, nome_arquivo, tamanho,
+        atualizado_em: new Date().toISOString(), atualizado_por: me.usuario }).eq('id', r.id).select();
+      if (error || !up || !up.length) { if (novoPath) await sb.storage.from(BUCKET_ARQ).remove([novoPath]); throw error || new Error('Sem permissão para editar.'); }
+      if (r.arquivo_path && r.arquivo_path !== arquivo_path) await sb.storage.from(BUCKET_ARQ).remove([r.arquivo_path]);  // apaga o arquivo antigo
+      d.close(); toast('Alterações salvas.'); listarArquivos();
+    } catch (er) { erro.textContent = er.message; bt.disabled = false; bt.textContent = 'Salvar'; }
+  });
 }
 
 /* ============================================================
