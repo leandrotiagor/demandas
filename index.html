@@ -23,7 +23,7 @@ a{color:var(--tl)}
 .btn.sm{padding:5px 9px;font-size:12.5px}
 .btn:disabled{opacity:.55;cursor:wait}
 :focus-visible{outline:3px solid var(--tl);outline-offset:2px}
-input,select{padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx)}
+input,select,textarea{padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx)}
 label{display:grid;gap:6px;font-weight:600}
 
 /* topo */
@@ -88,6 +88,9 @@ th{background:var(--dk);color:#fff}
 .perfil{border:1px solid var(--ln);border-radius:10px;padding:14px;margin-bottom:12px}
 .perfil .row{align-items:center}
 
+textarea{width:100%;min-height:110px;resize:vertical;font:13.5px/1.5 ui-monospace,Consolas,monospace}
+.item{background:var(--cd);border:1px solid var(--ln);border-radius:10px;padding:14px;margin-bottom:12px}
+.txt{background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;font:13px/1.5 ui-monospace,Consolas,monospace;margin-top:8px}
 input.chk{width:18px;height:18px;padding:0;accent-color:var(--tl);cursor:pointer}
 .selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
 .selbar span{color:var(--mu)}
@@ -126,6 +129,7 @@ const slugDe = nome => norm(nome);   // "Taiobeiras" -> "taiobeiras"
 const PERMS = () => [
   ...CIDADES.flatMap(c => [['ver_'+c.slug,'Ver '+c.titulo],['upload_'+c.slug,'Enviar planilha de '+c.titulo]]),
   ['gerenciar_relatorios','Enviar e excluir relatórios e listas de treinamento'],
+  ['gerenciar_arquivos','Enviar e excluir arquivos compartilhados'],
   ['gerenciar_cidades','Cadastrar e gerenciar cidades'],
   ['gerenciar_operadores','Gerenciar operadores'],
   ['gerenciar_perfis','Gerenciar perfis']
@@ -248,6 +252,7 @@ function route(){
   if (me.trocar_senha) return showTrocar(true);
   const h = location.hash.replace(/^#\/?/, '').split('/');
   if (h[0] === 'cidade' && cid(h[1]) && can('ver_'+h[1])) return h[2] === 'relatorios' ? showAnexos(h[1], 'relatorio') : h[2] === 'treinamentos' ? showAnexos(h[1], 'treinamento') : showCidade(h[1]);
+  if (h[0] === 'arquivos') return showArquivos();
   if (h[0] === 'admin' && ehAdmin()) return showAdmin();
   showHome();
 }
@@ -259,6 +264,7 @@ function shell(inner){
     <nav>
       <small>${esc(me.nome)} · ${esc(me.perfis.nome)}</small>
       <a class="btn sec sm" href="#/" style="text-decoration:none">Início</a>
+      <a class="btn sec sm" href="#/arquivos" style="text-decoration:none">Arquivos</a>
       ${ehAdmin() ? '<a class="btn sec sm" href="#/admin" style="text-decoration:none">Administração</a>' : ''}
       <button class="btn sec sm" id="bsenha">Trocar senha</button>
       <button class="btn red sm" id="bsair">Sair</button>
@@ -280,9 +286,14 @@ async function showHome(){
       <a class="btn sec" href="#/cidade/${c.slug}/relatorios" style="text-decoration:none">Relatórios</a>
       <a class="btn sec" href="#/cidade/${c.slug}/treinamentos" style="text-decoration:none">Treinamentos</a>
       ${can('upload_'+c.slug) ? `<button class="btn sec" data-up="${c.slug}">Enviar planilha</button>` : ''}</div></section>`).join('')}</div>`
-    : '<div class="empty">Você ainda não tem acesso a nenhum município. Fale com o administrador.</div>'}`);
+    : '<div class="empty">Você ainda não tem acesso a nenhum município. Fale com o administrador.</div>'}
+    <div class="cards" style="margin-top:16px"><section class="card" style="min-height:0"><div><h2 class="serif">ARQUIVOS</h2><div class="meta" id="meta-arq">Carregando…</div></div>
+    <div class="acts"><a class="btn" href="#/arquivos" style="text-decoration:none">Abrir</a></div></section></div>`);
   $$('[data-up]').forEach(b => b.addEventListener('click', () => escolherArquivo(b.dataset.up)));
   $('#bnova')?.addEventListener('click', novaCidade);
+  sb.from('arquivos').select('id', { count:'exact', head:true }).then(({ count }) => {
+    const el = $('#meta-arq'); if (el) el.textContent = `${count ?? 0} ${count === 1 ? 'item compartilhado' : 'itens compartilhados'} · zip, Word, Excel, PDF e textos`;
+  });
   if (!vis.length) return;
   const { data: cs } = await sb.from('cidades').select('slug, atualizado_em');
   const contar = (tab, slug, tipo) => { let q = sb.from(tab).select('id', { count:'exact', head:true }).eq('cidade', slug); if (tipo) q = q.eq('tipo', tipo); return q; };
@@ -527,7 +538,12 @@ const abasCidade = (slug, ativa) => `<div class="tabs">
   ${Object.entries(TIPOS).map(([k, t]) => `<button data-go="#/cidade/${slug}/${t.rota}" class="${ativa===k?'on':''}">${t.nome}</button>`).join('')}</div>`;
 const ligarAbas = () => $$('[data-go]').forEach(b => b.addEventListener('click', () => { location.hash = b.dataset.go; }));
 const tam = b => b >= 1048576 ? (b/1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b/1024)) + ' KB';
-const novoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+const novoId = () => {   // UUID v4 (usa crypto.randomUUID quando disponível)
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+};
 const BUCKET = 'relatorios';
 const periodo = r => (!r.data_fim || r.data_fim === r.data_visita) ? fm(r.data_visita) : fm(r.data_visita) + ' a ' + fm(r.data_fim);
 const nomeSeguro = t => String(t).replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90) || 'arquivo';
@@ -699,6 +715,106 @@ async function visualizarRelatorio(r){
   $('#v-n', d).onclick = () => window.open(url, '_blank');
   $('#v-b', d).onclick = () => baixarRelatorio(r).catch(er => toast(er.message, true));
   d.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1000));
+}
+
+/* ============================================================
+   ARQUIVOS COMPARTILHADOS (qualquer usuário baixa; quem tem permissão publica)
+   ============================================================ */
+const BLOQUEADOS = /\.(exe|bat|cmd|com|scr|msi|msp|js|jse|vbs|vbe|wsf|wsh|ps1|psm1|jar|hta|lnk|dll|sys|html?|xhtml|svg|swf|apk|app|dmg|iso|reg)$/i;
+const BUCKET_ARQ = 'arquivos';
+const MAX_ARQ = 52428800;   // 50 MB (limite do plano gratuito do Supabase)
+const nomeStorage = n => (String(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(-100)) || 'arquivo';
+
+async function copiarTexto(t){
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove();
+    if (!ok) throw new Error('Não foi possível copiar. Selecione o texto e use Ctrl + C.');
+  }
+  toast('Texto copiado.');
+}
+
+async function showArquivos(){
+  shell(`<div class="pagehead"><div><h1 class="serif">Arquivos compartilhados</h1></div>
+    <div class="row"><a class="btn sec" href="#/" style="text-decoration:none">Voltar</a></div></div><div id="arq">Carregando…</div>`);
+  await listarArquivos();
+}
+
+async function listarArquivos(){
+  const box = $('#arq'); if (!box) return;
+  const { data, error } = await sb.from('arquivos').select('*').order('criado_em', { ascending:false });
+  if (error) { box.innerHTML = `<div class="empty">Erro ao carregar: ${esc(error.message)}</div>`; return; }
+  const pode = can('gerenciar_arquivos');
+  box.innerHTML = `${pode ? `<div class="panel"><h3>Publicar arquivo ou texto</h3>
+    <form id="af"><label>Qual arquivo é? (título / identificação)<input id="af-t" required minlength="2" maxlength="150" placeholder="ex.: Manual do módulo Hospital (Word)"></label>
+    <div class="row" style="margin-top:10px"><label>Arquivo (zip, Word, Excel, PDF etc. — até 50 MB)<input id="af-a" type="file"></label></div>
+    <label style="margin-top:10px">Conteúdo de texto (opcional)<textarea id="af-x" maxlength="20000" placeholder="Cole aqui um texto, link, instrução… Quem acessar poderá copiar com um clique."></textarea></label>
+    <div class="row" style="margin-top:10px"><button class="btn" type="submit" id="af-b">Publicar</button></div>
+    <p style="margin:10px 0 0;color:var(--mu)">Preencha o arquivo, o texto ou os dois. Por segurança, não são aceitos executáveis, scripts, HTML e SVG.</p></form></div>` : ''}
+    <div class="panel"><h3>Disponíveis para todos (${data.length})</h3>
+    ${data.length ? `<div class="row" style="margin-bottom:12px"><label style="max-width:360px">Buscar<input id="aq" placeholder="Buscar por título, nome do arquivo ou texto"></label></div>` : ''}
+    <div id="alista"></div></div>`;
+
+  const desenhar = () => {
+    const q = ($('#aq')?.value || '').toLowerCase();
+    const L = data.filter(r => !q || `${r.titulo} ${r.nome_arquivo || ''} ${r.texto || ''}`.toLowerCase().includes(q));
+    $('#alista').innerHTML = !data.length ? '<div class="empty">Nenhum arquivo ou texto publicado ainda.</div>'
+      : !L.length ? '<div class="empty">Nada encontrado para esta busca.</div>'
+      : L.map(r => `<div class="item" data-id="${r.id}">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div><b style="font-size:15px">${esc(r.titulo)}</b><div class="d" style="display:block">${esc(r.enviado_por)} · ${new Date(r.criado_em).toLocaleDateString('pt-BR')}</div></div>
+          <div class="row">${r.arquivo_path ? '<button class="btn sm" data-a="baixar">Baixar arquivo</button>' : ''}${r.texto ? '<button class="btn sec sm" data-a="copiar">Copiar texto</button>' : ''}${pode ? '<button class="btn red sm" data-a="del">Excluir</button>' : ''}</div></div>
+        ${r.arquivo_path ? `<div class="d" style="display:block;margin-top:6px">Arquivo: ${esc(r.nome_arquivo)} · ${tam(r.tamanho)}</div>` : ''}
+        ${r.texto ? `<div class="txt">${esc(r.texto)}</div>` : ''}</div>`).join('');
+  };
+  desenhar();
+  $('#aq')?.addEventListener('input', desenhar);
+
+  $('#af')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = $('#af-a').files[0], texto = $('#af-x').value.trim(), b = $('#af-b');
+    let path = null;
+    try {
+      if (!f && !texto) throw new Error('Anexe um arquivo ou escreva um texto.');
+      if (f) {
+        if (BLOQUEADOS.test(f.name)) throw new Error('Este tipo de arquivo não é permitido por segurança.');
+        if (f.size > MAX_ARQ) throw new Error('O arquivo tem mais de 50 MB.');
+        if (f.size === 0) throw new Error('O arquivo está vazio.');
+      }
+      b.disabled = true; b.textContent = 'Publicando…';
+      if (f) {
+        path = `${novoId()}/${nomeStorage(f.name)}`;
+        const up = await sb.storage.from(BUCKET_ARQ).upload(path, f, { contentType: f.type || 'application/octet-stream', upsert:false });
+        if (up.error) throw up.error;
+      }
+      const ins = await sb.from('arquivos').insert({
+        titulo: $('#af-t').value.trim(), texto: texto || null,
+        arquivo_path: path, nome_arquivo: f ? f.name : null, tamanho: f ? f.size : 0, enviado_por: me.usuario });
+      if (ins.error) { if (path) await sb.storage.from(BUCKET_ARQ).remove([path]); throw ins.error; }
+      toast('Publicado.'); listarArquivos();
+    } catch (er) { toast('Não foi possível publicar: ' + er.message, true); b.disabled = false; b.textContent = 'Publicar'; }
+  });
+
+  box.onclick = async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const r = data.find(x => x.id === b.closest('.item').dataset.id); if (!r) return;
+    try {
+      if (b.dataset.a === 'copiar') return await copiarTexto(r.texto);
+      if (b.dataset.a === 'baixar') {
+        const { data: blob, error } = await sb.storage.from(BUCKET_ARQ).download(r.arquivo_path);
+        if (error) throw new Error('Não consegui baixar: ' + error.message);
+        return salvarBlob(blob, r.nome_arquivo || 'arquivo');
+      }
+      if (b.dataset.a === 'del') {
+        if (!confirm(`Excluir "${r.titulo}"? Não é possível desfazer.`)) return;
+        if (r.arquivo_path) { const rm = await sb.storage.from(BUCKET_ARQ).remove([r.arquivo_path]); if (rm.error) throw rm.error; }
+        const { error } = await sb.from('arquivos').delete().eq('id', r.id);
+        if (error) throw error;
+        toast('Excluído.'); listarArquivos();
+      }
+    } catch (er) { toast(er.message, true); }
+  };
 }
 
 /* ============================================================
