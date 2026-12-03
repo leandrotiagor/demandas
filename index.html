@@ -108,6 +108,11 @@ textarea{width:100%;min-height:110px;resize:vertical;font:13.5px/1.5 ui-monospac
 .grade td{border:1px solid var(--ln);padding:3px 6px;min-width:90px;max-width:280px;height:26px;white-space:pre-wrap;outline:none;background:var(--cd)}
 .grade td:focus{outline:2px solid var(--tl);outline-offset:-2px}
 .tarea{width:100%;min-height:62vh;font:13.5px/1.5 ui-monospace,Consolas,monospace}
+.scan{border:1px dashed var(--ln);border-radius:10px;padding:12px;margin-top:12px}
+.pags{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:10px}
+.pag{border:1px solid var(--ln);border-radius:8px;padding:6px;background:var(--bg);text-align:center}
+.pag canvas{width:100%;height:auto;border-radius:4px;background:#fff;display:block}
+.pag .row{justify-content:center;margin-top:6px;gap:4px}
 input.chk{width:18px;height:18px;padding:0;accent-color:var(--tl);cursor:pointer}
 .selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
 .selbar span{color:var(--mu)}
@@ -588,7 +593,13 @@ async function listarAnexos(slug, tipo){
     <label style="max-width:170px;min-width:140px;flex:none">Data inicial do ${T.evento}<input id="rf-d" type="date" required value="${hoje()}"></label>
     <label style="max-width:170px;min-width:140px;flex:none">Data final do ${T.evento}<input id="rf-f" type="date" required value="${hoje()}"></label></div>
     <div class="row" style="margin-top:10px"><label>Observação (opcional)<input id="rf-o" maxlength="300"></label></div>
-    <div class="row" style="margin-top:10px"><label>Arquivo PDF (até 25 MB)<input id="rf-a" type="file" accept="application/pdf,.pdf" required></label>
+    ${tipo === 'treinamento' ? `<div class="scan"><b>Digitalizar pelo celular</b>
+      <div class="d" style="display:block;margin-top:2px">Fotografe as listas de presença, uma foto por página. Ao enviar, todas viram um único PDF.</div>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="sc-cam">Fotografar</button><button type="button" class="btn sec sm" id="sc-gal">Escolher fotos da galeria</button>
+      <label style="display:flex;flex-direction:row;gap:6px;align-items:center;font-weight:400;min-width:0;flex:none"><input type="checkbox" class="chk" id="sc-mel" checked> Melhorar leitura (estilo scanner)</label></div>
+      <input type="file" id="sc-i1" accept="image/*" capture="environment" hidden><input type="file" id="sc-i2" accept="image/*" multiple hidden>
+      <div id="sc-pag" class="pags"></div></div>` : ''}
+    <div class="row" style="margin-top:10px"><label>Arquivo PDF (até 25 MB)${tipo === 'treinamento' ? ' — ou use as fotos acima' : ''}<input id="rf-a" type="file" accept="application/pdf,.pdf"></label>
     <button class="btn" type="submit" id="rf-b">${T.enviar}</button></div>
     <p style="margin:10px 0 0;color:var(--mu)">${T.dica}</p></form></div>` : ''}
     <div class="panel"><h3>${T.lista} <span id="qtd" style="font-weight:400;color:var(--mu)"></span></h3>
@@ -602,12 +613,48 @@ async function listarAnexos(slug, tipo){
   const ini = $('#rf-d'), fim = $('#rf-f');
   if (ini && fim) { ini.addEventListener('change', () => { fim.min = ini.value; if (!fim.value || fim.value < ini.value) fim.value = ini.value; }); fim.min = ini.value; }
 
+  // fotos (digitalizar pelo celular)
+  const paginas = [];
+  const desenharPaginas = () => {
+    const box = $('#sc-pag'); if (!box) return;
+    const mel = $('#sc-mel').checked;
+    box.innerHTML = paginas.map((p, i) => `<div class="pag" data-i="${i}"><div class="d" style="display:block;margin-bottom:4px">Página ${i + 1}</div><div data-cv></div>
+      <div class="row"><button type="button" class="btn sec sm" data-p="esq" ${i === 0 ? 'disabled' : ''} aria-label="Mover para antes">◀</button><button type="button" class="btn sec sm" data-p="dir" ${i === paginas.length - 1 ? 'disabled' : ''} aria-label="Mover para depois">▶</button>
+      <button type="button" class="btn sec sm" data-p="rot" aria-label="Girar">⟳</button><button type="button" class="btn red sm" data-p="del" aria-label="Remover">✕</button></div></div>`).join('');
+    $$('.pag', box).forEach(el => { el.querySelector('[data-cv]').appendChild(renderizarPagina(paginas[+el.dataset.i], 260, mel)); });
+    $('#sc-cam').textContent = paginas.length ? 'Fotografar outra página' : 'Fotografar';
+  };
+  const adicionarFotos = async files => {
+    for (const f of files) {
+      if (paginas.length >= MAX_PAG_FOTO) { toast(`Limite de ${MAX_PAG_FOTO} páginas.`, true); break; }
+      try { paginas.push({ cv: await carregarFoto(f), rot: 0 }); } catch (er) { toast('Não consegui abrir a foto "' + f.name + '".', true); }
+    }
+    desenharPaginas();
+  };
+  if ($('#sc-cam')) {
+    $('#sc-cam').addEventListener('click', () => $('#sc-i1').click());
+    $('#sc-gal').addEventListener('click', () => $('#sc-i2').click());
+    for (const id of ['#sc-i1', '#sc-i2']) $(id).addEventListener('change', async e => { const fs = [...e.target.files]; e.target.value = ''; await adicionarFotos(fs); });
+    $('#sc-mel').addEventListener('change', desenharPaginas);
+    $('#sc-pag').addEventListener('click', e => {
+      const bt = e.target.closest('button[data-p]'); if (!bt) return;
+      const i = +bt.closest('.pag').dataset.i;
+      if (bt.dataset.p === 'esq' && i > 0) [paginas[i - 1], paginas[i]] = [paginas[i], paginas[i - 1]];
+      if (bt.dataset.p === 'dir' && i < paginas.length - 1) [paginas[i + 1], paginas[i]] = [paginas[i], paginas[i + 1]];
+      if (bt.dataset.p === 'rot') paginas[i].rot = (paginas[i].rot + 90) % 360;
+      if (bt.dataset.p === 'del') paginas.splice(i, 1);
+      desenharPaginas();
+    });
+  }
+
   // envio
   $('#rf')?.addEventListener('submit', async e => {
     e.preventDefault();
-    const f = $('#rf-a').files[0], b = $('#rf-b');
+    let f = $('#rf-a').files[0]; const b = $('#rf-b');
     try {
-      if (!f) throw new Error('Escolha um arquivo PDF.');
+      if (f && paginas.length) throw new Error('Envie o PDF OU as fotos, não os dois. Remova um deles.');
+      if (!f && !paginas.length) throw new Error(tipo === 'treinamento' ? 'Escolha um arquivo PDF ou fotografe a lista.' : 'Escolha um arquivo PDF.');
+      if (!f) { b.disabled = true; b.textContent = 'Gerando PDF…'; f = await fotosParaPDF(paginas, $('#sc-mel').checked, $('#rf-t').value.trim() || 'Lista de presença'); }
       if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') throw new Error('O arquivo precisa ser um PDF.');
       if (f.size > 26214400) throw new Error('O arquivo tem mais de 25 MB.');
       if ($('#rf-f').value < $('#rf-d').value) throw new Error('A data final não pode ser anterior à data inicial.');
@@ -919,6 +966,116 @@ function editarArquivo(r){
       d.close(); toast('Alterações salvas.'); listarArquivos();
     } catch (er) { erro.textContent = er.message; bt.disabled = false; bt.textContent = 'Salvar'; }
   });
+}
+
+/* ============================================================
+   DIGITALIZAR PELO CELULAR: fotos de listas de presença -> um único PDF
+   (sem biblioteca externa: o PDF é montado no próprio navegador)
+   ============================================================ */
+const MAX_PAG_FOTO = 30, LADO_FOTO = 1800;
+
+function jpegInfo(b){            // lê largura, altura e nº de componentes do JPEG
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xFF) { i++; continue; }
+    const m = b[i + 1];
+    if (m === 0xFF) { i++; continue; }
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], comp: b[i + 9] };
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  throw new Error('JPEG inválido');
+}
+
+function criarPDFdeJPEGs(jpegs){   // jpegs: array de Uint8Array
+  const enc = new TextEncoder(), partes = [], offs = [];
+  let pos = 0;
+  const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; partes.push(b); pos += b.length; };
+  const obj = (n, corpo) => { offs[n] = pos; add(`${n} 0 obj\n`); add(corpo); add('\nendobj\n'); };
+  const A4 = [595.28, 841.89], total = 2 + 3 * jpegs.length;
+  add(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));   // %PDF-1.4 + marca binária
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${jpegs.map((_, i) => `${3 + 3 * i} 0 R`).join(' ')}] /Count ${jpegs.length} >>`);
+  jpegs.forEach((j, i) => {
+    const info = jpegInfo(j), pg = 3 + 3 * i, ct = pg + 1, im = pg + 2;
+    const [PW, PH] = info.w > info.h ? [A4[1], A4[0]] : A4;        // página deitada se a foto for deitada
+    const esc_ = Math.min(PW / info.w, PH / info.h), sw = info.w * esc_, sh = info.h * esc_;
+    const conteudo = `q ${sw.toFixed(2)} 0 0 ${sh.toFixed(2)} ${((PW - sw) / 2).toFixed(2)} ${((PH - sh) / 2).toFixed(2)} cm /Im0 Do Q`;
+    obj(pg, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW.toFixed(2)} ${PH.toFixed(2)}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>`);
+    obj(ct, `<< /Length ${conteudo.length} >>\nstream\n${conteudo}\nendstream`);
+    offs[im] = pos;
+    add(`${im} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${info.w} /Height ${info.h} /ColorSpace ${info.comp === 1 ? '/DeviceGray' : '/DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`);
+    add(j); add('\nendstream\nendobj\n');
+  });
+  const xref = pos;
+  add(`xref\n0 ${total + 1}\n0000000000 65535 f \n`);
+  for (let n = 1; n <= total; n++) add(`${String(offs[n]).padStart(10, '0')} 00000 n \n`);
+  add(`trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(partes, { type: 'application/pdf' });
+}
+
+async function carregarFoto(file){      // devolve um canvas reduzido (respeita a rotação da câmera)
+  const url = URL.createObjectURL(file);
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    const k = Math.min(1, LADO_FOTO / Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+    cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    return cv;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function melhorarCanvas(cv){            // efeito "scanner": cinza, remove sombras, fundo branco e texto escuro
+  const w = cv.width, h = cv.height, ctx = cv.getContext('2d'), img = ctx.getImageData(0, 0, w, h), d = img.data, n = w * h;
+  const g = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  // 1) estima a iluminação do papel: imagem pequena -> "apaga" o texto (máximo local) -> suaviza -> amplia
+  const K = 12, sw = Math.max(2, Math.ceil(w / K)), sh = Math.max(2, Math.ceil(h / K));
+  const pq = document.createElement('canvas'); pq.width = sw; pq.height = sh;
+  const pc = pq.getContext('2d'); pc.drawImage(cv, 0, 0, sw, sh);
+  const pd = pc.getImageData(0, 0, sw, sh), gs = new Float32Array(sw * sh);
+  for (let i = 0, j = 0; i < gs.length; i++, j += 4) gs[i] = 0.299 * pd.data[j] + 0.587 * pd.data[j + 1] + 0.114 * pd.data[j + 2];
+  const R = 2, mx = new Float32Array(sw * sh), tmp = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = -R; k <= R; k++) { const xx = Math.min(sw - 1, Math.max(0, x + k)); if (gs[y * sw + xx] > m) m = gs[y * sw + xx]; } tmp[y * sw + x] = m; }
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = -R; k <= R; k++) { const yy = Math.min(sh - 1, Math.max(0, y + k)); if (tmp[yy * sw + x] > m) m = tmp[yy * sw + x]; } mx[y * sw + x] = m; }
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let a = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = Math.min(sh - 1, Math.max(0, y + dy)), xx = Math.min(sw - 1, Math.max(0, x + dx)); a += mx[yy * sw + xx]; c++; } tmp[y * sw + x] = a / c; }
+  const bq = document.createElement('canvas'); bq.width = sw; bq.height = sh;
+  const bc = bq.getContext('2d'), bd = bc.createImageData(sw, sh);
+  for (let i = 0, j = 0; i < tmp.length; i++, j += 4) { bd.data[j] = bd.data[j + 1] = bd.data[j + 2] = tmp[i]; bd.data[j + 3] = 255; }
+  bc.putImageData(bd, 0, 0);
+  const up = document.createElement('canvas'); up.width = w; up.height = h;
+  const uc = up.getContext('2d'); uc.imageSmoothingEnabled = true; uc.imageSmoothingQuality = 'high'; uc.drawImage(bq, 0, 0, w, h);
+  const ud = uc.getImageData(0, 0, w, h).data;
+  // 2) normaliza pela iluminação e aplica contraste
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const bg = Math.max(40, ud[j]);
+    let x = (g[i] / bg - 0.38) / (0.92 - 0.38); x = x < 0 ? 0 : x > 1 ? 1 : x;
+    x = Math.pow(x, 1.2) * 255; d[j] = d[j + 1] = d[j + 2] = x; d[j + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function renderizarPagina(p, lado, melhorar){   // p = { cv, rot } -> canvas final
+  const rot = p.rot % 360, troca = rot === 90 || rot === 270;
+  const w0 = troca ? p.cv.height : p.cv.width, h0 = troca ? p.cv.width : p.cv.height, k = Math.min(1, lado / Math.max(w0, h0));
+  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+  c.save(); c.translate(cv.width / 2, cv.height / 2); c.rotate(rot * Math.PI / 180);
+  c.drawImage(p.cv, -p.cv.width * k / 2, -p.cv.height * k / 2, p.cv.width * k, p.cv.height * k); c.restore();
+  if (melhorar) melhorarCanvas(cv);
+  return cv;
+}
+
+async function fotosParaPDF(paginas, melhorar, titulo){
+  const jpegs = [];
+  for (const p of paginas) {
+    const cv = renderizarPagina(p, LADO_FOTO, melhorar);
+    const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.82));
+    if (!blob) throw new Error('Não consegui processar uma das fotos.');
+    jpegs.push(new Uint8Array(await blob.arrayBuffer()));
+  }
+  const pdf = criarPDFdeJPEGs(jpegs);
+  return new File([pdf], (nomeSeguro(titulo || 'Lista de presença') + '.pdf'), { type: 'application/pdf' });
 }
 
 /* ============================================================
