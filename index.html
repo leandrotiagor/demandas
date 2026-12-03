@@ -94,6 +94,20 @@ textarea{width:100%;min-height:110px;resize:vertical;font:13.5px/1.5 ui-monospac
 @media(min-width:0){.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px;align-items:start}.agrid .item{margin:0;min-width:0}}
 .alca{cursor:grab;user-select:none;font-size:20px;line-height:1;padding:2px 6px;border:1px solid var(--ln);border-radius:6px;color:var(--mu)}
 .item.arrastando{opacity:.45}.item.alvo{outline:3px dashed var(--tl);outline-offset:2px}
+/* editor de documentos */
+.tbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--cd);border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:10px;position:sticky;top:0;z-index:5}
+.tbar button{padding:6px 10px;border:1px solid var(--ln);background:var(--bg);color:var(--tx);border-radius:6px;font-weight:600}
+.tbar button.on{background:var(--tl);color:#fff;border-color:var(--tl)}
+.tbar select{padding:6px}.tbar .sep{width:1px;height:22px;background:var(--ln)}
+.papel{background:#fff;color:#111;max-width:860px;margin:0 auto;padding:48px 56px;min-height:60vh;border:1px solid var(--ln);box-shadow:0 8px 30px -14px rgba(0,0,0,.4);outline:none;font:12pt/1.55 Calibri,"Segoe UI",Arial,sans-serif;overflow-wrap:anywhere}
+.papel h1{font-size:20pt;margin:14pt 0 6pt}.papel h2{font-size:16pt;margin:12pt 0 6pt}.papel h3{font-size:13pt;margin:10pt 0 4pt}.papel p{margin:0 0 8pt}
+.papel table{border-collapse:collapse;width:100%;min-width:0;margin:8pt 0}.papel td,.papel th{border:1px solid #999;padding:4pt 6pt;vertical-align:top;min-width:30px;background:transparent;color:#111}.papel th{background:#eee}.papel img{max-width:100%}
+.grade{overflow:auto;max-height:70vh;background:var(--cd);border:1px solid var(--ln);border-radius:8px}
+.grade table{border-collapse:collapse;min-width:0;width:auto}
+.grade th{background:var(--bg);color:var(--tx);position:sticky;top:0;padding:4px 8px;font-size:12px;border:1px solid var(--ln)}
+.grade td{border:1px solid var(--ln);padding:3px 6px;min-width:90px;max-width:280px;height:26px;white-space:pre-wrap;outline:none;background:var(--cd)}
+.grade td:focus{outline:2px solid var(--tl);outline-offset:-2px}
+.tarea{width:100%;min-height:62vh;font:13.5px/1.5 ui-monospace,Consolas,monospace}
 input.chk{width:18px;height:18px;padding:0;accent-color:var(--tl);cursor:pointer}
 .selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
 .selbar span{color:var(--mu)}
@@ -205,7 +219,7 @@ function showLogin(msg){
   });
 }
 
-async function sair(msg){ await sb.auth.signOut(); me = null; clearTimeout(ociosoT); location.hash = ''; showLogin(typeof msg === 'string' ? msg : ''); }
+async function sair(msg){ try { await encerrarEditor(); } catch (e) {} await sb.auth.signOut(); me = null; clearTimeout(ociosoT); location.hash = ''; showLogin(typeof msg === 'string' ? msg : ''); }
 
 // encerra a sessão após 30 minutos sem uso (computadores compartilhados)
 const OCIOSO_MIN = 30; let ociosoT, ociosoUlt = 0;
@@ -251,11 +265,13 @@ function showTrocar(forcado){
    ROTAS E CASCA
    ============================================================ */
 function route(){
+  encerrarEditor();
   if (!me) return showLogin();
   if (me.trocar_senha) return showTrocar(true);
   const h = location.hash.replace(/^#\/?/, '').split('/');
   if (h[0] === 'cidade' && cid(h[1]) && can('ver_'+h[1])) return h[2] === 'relatorios' ? showAnexos(h[1], 'relatorio') : h[2] === 'treinamentos' ? showAnexos(h[1], 'treinamento') : showCidade(h[1]);
   if (h[0] === 'arquivos') return showArquivos();
+  if (h[0] === 'editor' && can('gerenciar_arquivos')) return showEditor(h[1]);
   if (h[0] === 'admin' && ehAdmin()) return showAdmin();
   showHome();
 }
@@ -740,8 +756,9 @@ async function copiarTexto(t){
 
 async function showArquivos(){
   shell(`<div class="pagehead"><div><h1 class="serif">Arquivos compartilhados</h1></div>
-    <div class="row"><a class="btn sec" href="#/" style="text-decoration:none">Voltar</a></div></div><div id="arq">Carregando…</div>`);
+    <div class="row"><a class="btn sec" href="#/" style="text-decoration:none">Voltar</a></div></div><div id="rascunhos"></div><div id="arq">Carregando…</div>`);
   await listarArquivos();
+  if (can('gerenciar_arquivos')) listarRascunhos();
 }
 
 async function listarArquivos(){
@@ -773,7 +790,7 @@ async function listarArquivos(){
           ${pode && !filtrando && data.length > 1 ? '<span class="alca" draggable="true" title="Arraste para reordenar" aria-label="Arraste para reordenar">⠿</span>' : ''}</div>
         ${r.arquivo_path ? `<div class="d" style="display:block;margin-top:8px">Arquivo: ${esc(r.nome_arquivo)} · ${tam(r.tamanho)}</div>` : ''}
         ${r.texto ? `<div class="txt">${esc(r.texto)}</div>` : ''}
-        <div class="row" style="margin-top:10px">${r.arquivo_path ? '<button class="btn sm" data-a="baixar">Baixar arquivo</button>' : ''}${r.texto ? '<button class="btn sec sm" data-a="copiar">Copiar texto</button>' : ''}</div>
+        <div class="row" style="margin-top:10px">${r.arquivo_path ? '<button class="btn sm" data-a="baixar">Baixar arquivo</button>' : ''}${r.texto ? '<button class="btn sec sm" data-a="copiar">Copiar texto</button>' : ''}${pode && r.arquivo_path && formatoEditavel(r.nome_arquivo) ? '<button class="btn sec sm" data-a="editor">Abrir no editor</button>' : ''}</div>
         ${pode ? `<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ln)">
           ${!filtrando && data.length > 1 ? `<button class="btn sec sm" data-a="antes" ${pos === 0 ? 'disabled' : ''} aria-label="Mover para antes" title="Mover para antes">◀</button><button class="btn sec sm" data-a="depois" ${pos === data.length - 1 ? 'disabled' : ''} aria-label="Mover para depois" title="Mover para depois">▶</button>` : ''}
           <button class="btn sec sm" data-a="editar">Editar</button><button class="btn red sm" data-a="del">Excluir</button></div>` : ''}</div>`; }).join('');
@@ -841,6 +858,7 @@ async function listarArquivos(){
       if (b.dataset.a === 'antes') return mover(data.indexOf(r), data.indexOf(r) - 1);
       if (b.dataset.a === 'depois') return mover(data.indexOf(r), data.indexOf(r) + 1);
       if (b.dataset.a === 'editar') return editarArquivo(r);
+      if (b.dataset.a === 'editor') return abrirNoEditor(r);
       if (b.dataset.a === 'baixar') {
         const { data: blob, error } = await sb.storage.from(BUCKET_ARQ).download(r.arquivo_path);
         if (error) throw new Error('Não consegui baixar: ' + error.message);
@@ -902,6 +920,551 @@ function editarArquivo(r){
     } catch (er) { erro.textContent = er.message; bt.disabled = false; bt.textContent = 'Salvar'; }
   });
 }
+
+/* ============================================================
+   EDITOR DE DOCUMENTOS (Word .docx, Excel .xlsx, texto .txt/.md/.csv)
+   - o arquivo original NUNCA é alterado: a edição vira um "rascunho" separado
+   - o rascunho fica salvo no banco e pode ser retomado em outro dia
+   - exporta o arquivo editado, gera PDF e pode vincular a um relatório de cidade
+   ============================================================ */
+const LIBS = {
+  mammoth:  'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+  docx:     'https://cdn.jsdelivr.net/npm/docx@9.8.1/dist/index.iife.js',
+  html2pdf: 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js'
+};
+const _libs = {};
+function carregarLib(nome){
+  if (window[nome]) return Promise.resolve();
+  if (!_libs[nome]) _libs[nome] = new Promise((ok, falha) => {
+    const s = document.createElement('script'); s.src = LIBS[nome];
+    s.onload = () => window[nome] ? ok() : falha(new Error('Biblioteca "' + nome + '" não iniciou.'));
+    s.onerror = () => { delete _libs[nome]; falha(new Error('Não consegui carregar a biblioteca "' + nome + '". Verifique a internet e tente de novo.')); };
+    document.head.appendChild(s);
+  });
+  return _libs[nome];
+}
+
+const extDe = nome => ((String(nome || '').match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+const formatoEditavel = nome => { const e = extDe(nome); return e === 'docx' ? 'docx' : e === 'xlsx' ? 'xlsx' : ['txt', 'md', 'csv'].includes(e) ? 'txt' : null; };
+const NOME_FMT = { docx:'Word', xlsx:'Excel', txt:'Texto' };
+const baseNome = n => String(n || 'documento').replace(/\.[a-z0-9]+$/i, '');
+const nomePDF = t => nomeSeguro(t).replace(/\s+/g, ' ') + '.pdf';
+
+/* ---------- limpeza de HTML (impede código malicioso no conteúdo) ---------- */
+const TAGS_OK = new Set(['p','div','br','strong','b','em','i','u','s','strike','sub','sup','h1','h2','h3','h4','h5','h6','ul','ol','li','table','thead','tbody','tfoot','tr','td','th','img','a','blockquote','span','hr']);
+const TAGS_DESCARTAR = new Set(['script','style','iframe','object','embed','link','meta','svg','math','form','noscript','template','title','head']);
+function limparHTML(html){
+  const src = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html').body;
+  const dst = document.createElement('div');
+  const copiar = (de, para) => {
+    for (const n of de.childNodes) {
+      if (n.nodeType === 3) { para.appendChild(document.createTextNode(n.textContent)); continue; }
+      if (n.nodeType !== 1) continue;
+      const tag = n.tagName.toLowerCase();
+      if (TAGS_DESCARTAR.has(tag)) continue;
+      if (!TAGS_OK.has(tag)) { copiar(n, para); continue; }
+      const e = document.createElement(tag);
+      if (tag === 'td' || tag === 'th') {
+        for (const a of ['colspan', 'rowspan']) { const v = parseInt(n.getAttribute(a), 10); if (v > 1 && v < 100) e.setAttribute(a, String(v)); }
+      }
+      if (tag === 'img') {
+        const sr = n.getAttribute('src') || '';
+        if (!/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(sr)) continue;
+        e.setAttribute('src', sr); e.setAttribute('alt', (n.getAttribute('alt') || '').slice(0, 200));
+      }
+      if (tag === 'a') {
+        const h = n.getAttribute('href') || '';
+        if (/^(https?:|mailto:)/i.test(h)) { e.setAttribute('href', h); e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener noreferrer'); }
+      }
+      const m = (n.getAttribute('style') || '').match(/text-align:\s*(left|center|right|justify)/i);
+      if (m) e.setAttribute('style', 'text-align:' + m[1].toLowerCase());
+      copiar(n, e); para.appendChild(e);
+    }
+  };
+  copiar(src, dst);
+  return dst.innerHTML;
+}
+
+/* ---------- HTML -> DOCX (arquivo Word de verdade) ---------- */
+async function imagemParaPNG(src){
+  return await new Promise((ok, falha) => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = im.naturalWidth || 1; c.height = im.naturalHeight || 1;
+      c.getContext('2d').drawImage(im, 0, 0);
+      ok({ data: Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), ch => ch.charCodeAt(0)), w: c.width, h: c.height });
+    };
+    im.onerror = () => falha(new Error('imagem inválida'));
+    im.src = src;
+  });
+}
+
+async function htmlParaDocx(html){
+  await carregarLib('docx');
+  const D = window.docx;
+  const raiz = new DOMParser().parseFromString('<body>' + limparHTML(html) + '</body>', 'text/html').body;
+  const ALIN = { left: D.AlignmentType.LEFT, center: D.AlignmentType.CENTER, right: D.AlignmentType.RIGHT, justify: D.AlignmentType.JUSTIFIED };
+  const alinDe = el => { const m = (el.getAttribute && el.getAttribute('style') || '').match(/text-align:\s*(left|center|right|justify)/i); return m ? ALIN[m[1].toLowerCase()] : undefined; };
+  const BLOCOS = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'table', 'blockquote', 'hr']);
+  const HEAD = { h1: D.HeadingLevel.HEADING_1, h2: D.HeadingLevel.HEADING_2, h3: D.HeadingLevel.HEADING_3, h4: D.HeadingLevel.HEADING_4, h5: D.HeadingLevel.HEADING_5, h6: D.HeadingLevel.HEADING_6 };
+  const numeracoes = [{ reference: 'bul', levels: [0,1,2,3,4,5].map(l => ({ level: l, format: D.LevelFormat.BULLET, text: l % 2 ? '–' : '•', alignment: D.AlignmentType.LEFT, style: { paragraph: { indent: { left: 720 + l * 360, hanging: 360 } } } })) }];
+  let nOrd = 0;
+
+  async function runs(no, fmt){
+    const out = [];
+    for (const n of no.childNodes) {
+      if (n.nodeType === 3) {
+        const t = n.textContent.replace(/\s+/g, ' ');
+        if (t) out.push(new D.TextRun({ text: t, bold: fmt.b || undefined, italics: fmt.i || undefined, underline: fmt.u ? {} : undefined, strike: fmt.s || undefined, subScript: fmt.sub || undefined, superScript: fmt.sup || undefined }));
+      } else if (n.nodeType === 1) {
+        const tag = n.tagName.toLowerCase();
+        if (tag === 'br') out.push(new D.TextRun({ break: 1 }));
+        else if (tag === 'img') {
+          try {
+            const im = await imagemParaPNG(n.getAttribute('src')), esc_ = Math.min(1, 560 / im.w);
+            out.push(new D.ImageRun({ type: 'png', data: im.data, transformation: { width: Math.max(1, Math.round(im.w * esc_)), height: Math.max(1, Math.round(im.h * esc_)) } }));
+          } catch (e) { /* ignora imagem inválida */ }
+        }
+        else if (tag === 'ul' || tag === 'ol' || tag === 'table') { /* tratados como bloco */ }
+        else {
+          const f = { ...fmt };
+          if (tag === 'strong' || tag === 'b') f.b = true;
+          if (tag === 'em' || tag === 'i') f.i = true;
+          if (tag === 'u') f.u = true;
+          if (tag === 's' || tag === 'strike') f.s = true;
+          if (tag === 'sub') f.sub = true;
+          if (tag === 'sup') f.sup = true;
+          out.push(...await runs(n, f));
+        }
+      }
+    }
+    return out;
+  }
+  const temBloco = el => [...el.children].some(c => BLOCOS.has(c.tagName.toLowerCase()));
+  const vazio = el => !el.textContent.trim() && !el.querySelector('img');
+
+  async function blocos(cont, fmt = {}){
+    const out = []; let solto = [];
+    const descarrega = async () => {
+      if (!solto.length) return;
+      const w = document.createElement('div'); solto.forEach(n => w.appendChild(n.cloneNode(true))); solto = [];
+      if (!vazio(w)) out.push(new D.Paragraph({ children: await runs(w, fmt) }));
+    };
+    for (const n of cont.childNodes) {
+      const tag = n.nodeType === 1 ? n.tagName.toLowerCase() : '';
+      if (!BLOCOS.has(tag)) { solto.push(n); continue; }
+      await descarrega();
+      if (tag === 'ul' || tag === 'ol') out.push(...await lista(n, 0, tag === 'ol' ? 'num' + (++nOrd) : 'bul'));
+      else if (tag === 'table') out.push(await tabela(n));
+      else if (tag === 'hr') out.push(new D.Paragraph({ border: { bottom: { style: D.BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } } }));
+      else if (/^h[1-6]$/.test(tag)) out.push(new D.Paragraph({ heading: HEAD[tag], alignment: alinDe(n), children: await runs(n, fmt) }));
+      else if (temBloco(n)) out.push(...await blocos(n, fmt));
+      else out.push(new D.Paragraph({ alignment: alinDe(n), indent: tag === 'blockquote' ? { left: 720 } : undefined, children: await runs(n, fmt) }));
+    }
+    await descarrega();
+    return out;
+  }
+
+  async function lista(el, nivel, ref){
+    if (ref.startsWith('num') && nivel === 0) numeracoes.push({ reference: ref, levels: [0,1,2,3,4,5].map(l => ({ level: l, format: D.LevelFormat.DECIMAL, text: '%' + (l + 1) + '.', alignment: D.AlignmentType.LEFT, style: { paragraph: { indent: { left: 720 + l * 360, hanging: 360 } } } })) });
+    const out = [];
+    for (const li of el.children) {
+      if (li.tagName.toLowerCase() !== 'li') continue;
+      const inline = document.createElement('div'), subs = [];
+      for (const c of li.childNodes) {
+        const t = c.nodeType === 1 ? c.tagName.toLowerCase() : '';
+        if (t === 'ul' || t === 'ol') subs.push(c); else inline.appendChild(c.cloneNode(true));
+      }
+      out.push(new D.Paragraph({ numbering: { reference: ref, level: Math.min(nivel, 5) }, children: await runs(inline, {}) }));
+      for (const s of subs) out.push(...await lista(s, nivel + 1, s.tagName.toLowerCase() === 'ol' ? ref.startsWith('num') ? ref : 'num' + (++nOrd) : 'bul'));
+    }
+    return out;
+  }
+
+  async function tabela(t){
+    const linhas = [...t.querySelectorAll('tr')].filter(tr => tr.closest('table') === t);
+    const L = [];
+    for (const tr of linhas) {
+      const cel = [];
+      for (const td of tr.children) {
+        const tag = td.tagName.toLowerCase(); if (tag !== 'td' && tag !== 'th') continue;
+        let filhos = await blocos(td, tag === 'th' ? { b: true } : {});
+        if (!filhos.length) filhos = [new D.Paragraph({})];
+        cel.push(new D.TableCell({ children: filhos, columnSpan: parseInt(td.getAttribute('colspan'), 10) || undefined, rowSpan: parseInt(td.getAttribute('rowspan'), 10) || undefined,
+          margins: { top: 60, bottom: 60, left: 100, right: 100 }, shading: tag === 'th' ? { type: D.ShadingType.CLEAR, fill: 'EEEEEE', color: 'auto' } : undefined }));
+      }
+      if (cel.length) L.push(new D.TableRow({ children: cel }));
+    }
+    const b = { style: D.BorderStyle.SINGLE, size: 4, color: '999999' };
+    return new D.Table({ rows: L.length ? L : [new D.TableRow({ children: [new D.TableCell({ children: [new D.Paragraph({})] })] })], width: { size: 100, type: D.WidthType.PERCENTAGE },
+      borders: { top: b, bottom: b, left: b, right: b, insideHorizontal: b, insideVertical: b } });
+  }
+
+  let filhos = await blocos(raiz);
+  if (!filhos.length) filhos = [new D.Paragraph({})];
+  const doc = new D.Document({
+    creator: 'Portal de Demandas',
+    styles: { default: { document: { run: { font: 'Calibri', size: 22 }, paragraph: { spacing: { after: 120 } } } } },
+    numbering: { config: numeracoes },
+    sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children: filhos }]
+  });
+  return await D.Packer.toBlob(doc);
+}
+
+/* ---------- Excel: leitura/edição de células ---------- */
+const MAX_LIN = 3000, MAX_COL = 60;
+const celTexto = (ws, r, c) => { const x = ws[XLSX.utils.encode_cell({ r, c })]; return x ? XLSX.utils.format_cell(x) : ''; };
+const celEdicao = (ws, r, c) => { const x = ws[XLSX.utils.encode_cell({ r, c })]; return !x ? '' : x.f ? '=' + x.f : (x.v == null ? '' : String(x.v)); };
+function definirCelula(ws, r, c, texto){
+  const a = XLSX.utils.encode_cell({ r, c }), t = String(texto ?? '').replace(/\u00a0/g, ' ');
+  const atual = ws[a];
+  if (t.trim() === '') { if (atual) delete ws[a]; return; }
+  if ((atual && atual.f ? '=' + atual.f : String(atual && atual.v != null ? atual.v : '')) === t) return;   // nada mudou
+  if (t.startsWith('=') && t.length > 1) ws[a] = { t: 'n', f: t.slice(1) };
+  else if (/^-?\d+([.,]\d+)?$/.test(t.trim()) && !/^-?0\d/.test(t.trim())) ws[a] = { t: 'n', v: Number(t.trim().replace(',', '.')) };
+  else ws[a] = { t: 's', v: t };
+  const rg = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+  rg.e.r = Math.max(rg.e.r, r); rg.e.c = Math.max(rg.e.c, c);
+  ws['!ref'] = XLSX.utils.encode_range(rg);
+}
+
+/* ---------- conversão do arquivo anexado -> conteúdo editável ---------- */
+async function converterParaEditor(fmt, blob){
+  if (fmt === 'docx') {
+    await carregarLib('mammoth');
+    const res = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+    return limparHTML(res.value) || '<p><br></p>';
+  }
+  if (fmt === 'xlsx') {
+    const wb = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
+    for (const n of wb.SheetNames) {
+      const ws = wb.Sheets[n]; if (!ws['!ref']) continue;
+      const rg = XLSX.utils.decode_range(ws['!ref']);
+      if (rg.e.r + 1 > MAX_LIN || rg.e.c + 1 > MAX_COL) throw new Error(`A aba "${n}" é grande demais para o editor online (limite de ${MAX_LIN} linhas × ${MAX_COL} colunas).`);
+    }
+    return XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+  }
+  return await blob.text();
+}
+
+/* ---------- abrir um anexo no editor ---------- */
+async function abrirNoEditor(r){
+  const fmt = formatoEditavel(r.nome_arquivo);
+  if (!fmt) return toast('Este formato não pode ser editado aqui. O editor abre Word (.docx), Excel (.xlsx) e texto (.txt, .md, .csv).', true);
+  const { data: ex } = await sb.from('edicoes').select('id, titulo, atualizado_em').eq('arquivo_id', r.id).eq('status', 'rascunho').order('atualizado_em', { ascending:false }).limit(1);
+  if (ex && ex.length) {
+    const d = abrirDialog(`<h3 class="serif" style="font-size:22px;margin-bottom:8px">Você já tem um rascunho deste arquivo</h3>
+      <p style="margin:0 0 14px">Rascunho "${esc(ex[0].titulo)}", salvo em ${new Date(ex[0].atualizado_em).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' })}.</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn sec" id="x-c">Cancelar</button><button class="btn sec" id="x-n">Começar nova edição do original</button><button class="btn" id="x-k">Continuar o rascunho</button></div>`);
+    $('#x-c', d).onclick = () => d.close();
+    $('#x-k', d).onclick = () => { d.close(); location.hash = '#/editor/' + ex[0].id; };
+    $('#x-n', d).onclick = () => { d.close(); criarEdicao(r, fmt); };
+    return;
+  }
+  criarEdicao(r, fmt);
+}
+
+async function criarEdicao(r, fmt){
+  try {
+    toast('Abrindo o arquivo no editor…');
+    const { data: blob, error } = await sb.storage.from(BUCKET_ARQ).download(r.arquivo_path);
+    if (error) throw new Error('Não consegui baixar o original: ' + error.message);
+    const conteudo = await converterParaEditor(fmt, blob);
+    const { data, error: e2 } = await sb.from('edicoes').insert({ arquivo_id: r.id, titulo: r.titulo.slice(0, 150), formato: fmt, nome_original: r.nome_arquivo, conteudo }).select('id').single();
+    if (e2) throw e2;
+    location.hash = '#/editor/' + data.id;
+  } catch (er) { toast(er.message, true); }
+}
+
+/* ---------- tela do editor ---------- */
+let ED = null;
+const hhmm = d => new Date(d).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+
+function atualizarStatus(){
+  const s = $('#ed-st'); if (!s || !ED) return;
+  s.textContent = ED.sujo ? 'Alterações não salvas' : ED.salvoEm ? 'Salvo às ' + hhmm(ED.salvoEm) : '';
+  s.style.color = ED.sujo ? '#b9770e' : 'var(--mu)';
+}
+function marcarSujo(){ if (!ED) return; ED.sujo = true; ED.v++; atualizarStatus(); }
+
+function lerConteudo(){
+  if (!ED) return '';
+  if (ED.formato === 'docx') return limparHTML($('#ed-doc').innerHTML);
+  if (ED.formato === 'xlsx') { ED.wb.Workbook = Object.assign(ED.wb.Workbook || {}, { CalcPr: { fullCalcOnLoad: true } }); return XLSX.write(ED.wb, { bookType: 'xlsx', type: 'base64' }); }
+  return $('#ed-txt').value;
+}
+
+async function salvarRascunho(silencioso){
+  const ed = ED; if (!ed) return true;
+  const conteudo = lerConteudo(), v = ed.v;          // lê o conteúdo ANTES de qualquer troca de tela
+  const titulo = (($('#ed-t') && $('#ed-t').value) || ed.titulo).trim().slice(0, 150) || ed.titulo;
+  try {
+    const { data, error } = await sb.from('edicoes').update({ titulo, conteudo, atualizado_em: new Date().toISOString() }).eq('id', ed.id).select('id');
+    if (error || !data || !data.length) throw error || new Error('Sem permissão para salvar.');
+    ed.titulo = titulo; ed.salvoEm = new Date().toISOString();
+    if (ed.v === v) ed.sujo = false;
+    if (ED === ed) atualizarStatus();
+    if (!silencioso) toast('Rascunho salvo.');
+    return true;
+  } catch (er) { toast('Não foi possível salvar: ' + er.message, true); return false; }
+}
+function encerrarEditor(){
+  if (!ED) return null;
+  clearInterval(ED.timer);
+  const p = ED.sujo ? salvarRascunho(true) : null;   // salva ao sair da tela (o conteúdo é lido de imediato)
+  ED = null;
+  return p;
+}
+window.addEventListener('beforeunload', e => { if (ED && ED.sujo) { e.preventDefault(); e.returnValue = ''; } });
+
+async function showEditor(id){
+  if (!/^[0-9a-f-]{36}$/.test(id)) return showArquivos();
+  shell(`<div class="pagehead"><div><h1 class="serif">Editor de documento</h1></div><div class="row"><a class="btn sec" href="#/arquivos" style="text-decoration:none">Fechar editor</a></div></div><div id="ed">Carregando…</div>`);
+  const { data: r, error } = await sb.from('edicoes').select('*').eq('id', id).maybeSingle();
+  if (error || !r) { $('#ed').innerHTML = '<div class="empty">Rascunho não encontrado.</div>'; return; }
+  const ext = r.formato === 'txt' ? extDe(r.nome_original) || 'txt' : r.formato;
+  ED = { id: r.id, formato: r.formato, ext, nome: r.nome_original, titulo: r.titulo, status: r.status, relatorio_id: r.relatorio_id, sujo: false, v: 0, salvoEm: r.atualizado_em, aba: null, extra: {}, wb: null };
+  $('#ed').innerHTML = `<div class="panel">
+    <div class="row"><label style="max-width:460px">Título desta edição<input id="ed-t" maxlength="150" value="${esc(r.titulo)}"></label><span id="ed-st" style="color:var(--mu);padding-bottom:10px"></span></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="ed-salvar">Salvar rascunho</button>
+      <button class="btn sec" id="ed-baixar">Baixar editado (.${esc(ext)})</button>
+      <button class="btn sec" id="ed-pdf">Exportar PDF</button>
+      <button class="btn sec" id="ed-imp">Imprimir</button>
+      <button class="btn sec" id="ed-vinc">Vincular a relatório de cidade…</button>
+      <button class="btn sec" id="ed-fin"></button></div>
+    <p style="margin:10px 0 0;color:var(--mu)">Original: <b>${esc(r.nome_original)}</b> (${NOME_FMT[r.formato]}). O original continua guardado em Arquivos, sem nenhuma alteração. Seu progresso é salvo automaticamente a cada 20 segundos e você pode continuar depois em <b>Arquivos → Meus rascunhos</b>.</p></div>
+    <div id="ed-area"></div>`;
+  const rotuloFin = () => { $('#ed-fin').textContent = ED.status === 'finalizado' ? 'Reabrir para edição' : 'Marcar como finalizado'; };
+  rotuloFin();
+
+  if (r.formato === 'docx') {
+    $('#ed-area').innerHTML = `<div class="tbar" id="ed-tb">
+      <select id="ed-bloco" aria-label="Estilo do texto"><option value="p">Parágrafo</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option></select>
+      <button data-c="bold" title="Negrito"><b>N</b></button><button data-c="italic" title="Itálico"><i>I</i></button><button data-c="underline" title="Sublinhado"><u>S</u></button><button data-c="strikeThrough" title="Tachado"><s>T</s></button>
+      <span class="sep"></span><button data-c="insertUnorderedList" title="Lista com marcadores">• Lista</button><button data-c="insertOrderedList" title="Lista numerada">1. Lista</button>
+      <span class="sep"></span><button data-c="justifyLeft" title="Alinhar à esquerda">⯇</button><button data-c="justifyCenter" title="Centralizar">≡</button><button data-c="justifyRight" title="Alinhar à direita">⯈</button><button data-c="justifyFull" title="Justificar">☰</button>
+      <span class="sep"></span><button data-t="tabela" title="Inserir tabela">Tabela</button><button data-t="+linha" title="Adicionar linha abaixo">+ linha</button><button data-t="+coluna" title="Adicionar coluna">+ coluna</button><button data-t="-linha" title="Excluir linha">− linha</button><button data-t="-tabela" title="Excluir a tabela">Excluir tabela</button>
+      <span class="sep"></span><button data-t="imagem" title="Inserir imagem">Imagem</button><input type="file" id="ed-img" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+      <span class="sep"></span><button data-c="undo" title="Desfazer">↶</button><button data-c="redo" title="Refazer">↷</button><button data-c="removeFormat" title="Limpar formatação">Limpar</button></div>
+      <div id="ed-doc" class="papel" contenteditable="true" spellcheck="true" lang="pt-BR"></div>`;
+    $('#ed-doc').innerHTML = limparHTML(r.conteudo) || '<p><br></p>';
+    montarToolbarWord();
+  } else if (r.formato === 'xlsx') {
+    try { ED.wb = XLSX.read(r.conteudo, { type: 'base64' }); } catch (er) { $('#ed-area').innerHTML = '<div class="empty">Não consegui abrir esta planilha.</div>'; return; }
+    ED.aba = ED.wb.SheetNames[0];
+    montarExcel();
+  } else {
+    $('#ed-area').innerHTML = '<textarea id="ed-txt" class="tarea" spellcheck="true"></textarea>';
+    $('#ed-txt').value = r.conteudo; $('#ed-txt').addEventListener('input', marcarSujo);
+  }
+  atualizarStatus();
+  ED.timer = setInterval(() => { if (ED && ED.sujo) salvarRascunho(true); }, 20000);
+
+  $('#ed-t').addEventListener('input', marcarSujo);
+  $('#ed-salvar').addEventListener('click', () => salvarRascunho(false));
+  $('#ed-baixar').addEventListener('click', () => baixarEditado().catch(er => toast(er.message, true)));
+  $('#ed-pdf').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { salvarBlob(await gerarPDFBlob(), nomePDF(ED.titulo)); } catch (er) { toast(er.message, true); } b.disabled = false; });
+  $('#ed-imp').addEventListener('click', () => imprimirHTML(htmlImpressao(), ED.titulo));
+  $('#ed-vinc').addEventListener('click', vincularRelatorio);
+  $('#ed-fin').addEventListener('click', async () => {
+    const novo = ED.status === 'finalizado' ? 'rascunho' : 'finalizado';
+    if (!(await salvarRascunho(true))) return;
+    const { data, error } = await sb.from('edicoes').update({ status: novo }).eq('id', ED.id).select('id');
+    if (error || !data.length) return toast('Não foi possível alterar: ' + (error ? error.message : 'sem permissão'), true);
+    ED.status = novo; rotuloFin(); toast(novo === 'finalizado' ? 'Marcado como finalizado.' : 'Reaberto para edição.');
+  });
+}
+
+/* ---------- editor Word (texto formatado) ---------- */
+function celulaAtual(){
+  const s = getSelection(); if (!s.rangeCount) return null;
+  const n = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
+  const c = n && n.closest('td,th'); return c && $('#ed-doc').contains(c) ? c : null;
+}
+function montarToolbarWord(){
+  const doc = $('#ed-doc'), tb = $('#ed-tb');
+  tb.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });   // mantém a seleção no texto
+  tb.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    doc.focus();
+    if (b.dataset.c) { document.execCommand(b.dataset.c, false, null); marcarSujo(); return; }
+    const t = b.dataset.t, cel = celulaAtual();
+    if (t === 'tabela') {
+      const l = parseInt(prompt('Quantas linhas?', '3'), 10), c = parseInt(prompt('Quantas colunas?', '3'), 10);
+      if (l > 0 && c > 0 && l <= 50 && c <= 12) document.execCommand('insertHTML', false, '<table><tbody>' + ('<tr>' + '<td><br></td>'.repeat(c) + '</tr>').repeat(l) + '</tbody></table><p><br></p>');
+    } else if (t === 'imagem') { $('#ed-img').click(); return; }
+    else if (!cel) { toast('Clique dentro de uma célula da tabela primeiro.', true); return; }
+    else {
+      const tr = cel.parentElement, idx = [...tr.children].indexOf(cel), tab = cel.closest('table');
+      if (t === '+linha') { const n = tr.cloneNode(true); [...n.children].forEach(x => { x.innerHTML = '<br>'; x.removeAttribute('colspan'); x.removeAttribute('rowspan'); }); tr.after(n); }
+      if (t === '+coluna') [...tab.rows].forEach(r => { const x = document.createElement('td'); x.innerHTML = '<br>'; r.children[idx] ? r.children[idx].after(x) : r.appendChild(x); });
+      if (t === '-linha') { tr.remove(); if (!tab.rows.length) tab.remove(); }
+      if (t === '-tabela') tab.remove();
+    }
+    marcarSujo();
+  });
+  $('#ed-bloco').addEventListener('change', e => { doc.focus(); document.execCommand('formatBlock', false, '<' + e.target.value + '>'); marcarSujo(); });
+  $('#ed-img').addEventListener('change', e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 5 * 1048576) return toast('A imagem tem mais de 5 MB.', true);
+    const fr = new FileReader(); fr.onload = () => { doc.focus(); document.execCommand('insertImage', false, fr.result); marcarSujo(); }; fr.readAsDataURL(f);
+  });
+  doc.addEventListener('input', marcarSujo);
+  doc.addEventListener('paste', e => {     // cola só conteúdo limpo (sem scripts nem estilos do Word)
+    e.preventDefault();
+    const h = e.clipboardData.getData('text/html'), t = e.clipboardData.getData('text/plain');
+    if (h) document.execCommand('insertHTML', false, limparHTML(h)); else document.execCommand('insertText', false, t);
+  });
+}
+
+/* ---------- editor Excel (grade de células) ---------- */
+function montarExcel(){
+  const area = $('#ed-area');
+  area.innerHTML = `<div class="tbar" id="ex-tb"><span id="ex-abas"></span><span class="sep"></span><button data-x="linha">+ linha</button><button data-x="coluna">+ coluna</button></div><div class="grade" id="ex-g"></div>
+    <p style="color:var(--mu);margin-top:8px">Clique numa célula para editar. Fórmulas começam com "=". Cores e bordas do arquivo original não são mantidas na versão editada (o original fica intacto).</p>`;
+  const abas = () => { $('#ex-abas').innerHTML = ED.wb.SheetNames.map(n => `<button data-aba="${esc(n)}" class="${n === ED.aba ? 'on' : ''}">${esc(n)}</button>`).join(''); };
+  const letra = c => XLSX.utils.encode_col(c);
+  const desenhar = () => {
+    const ws = ED.wb.Sheets[ED.aba], rg = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+    const ex = ED.extra[ED.aba] || { l: 0, c: 0 };
+    const nl = Math.min(Math.max(rg.e.r + 1 + ex.l, 20), MAX_LIN), nc = Math.min(Math.max(rg.e.c + 1 + ex.c, 8), MAX_COL);
+    let h = '<table><thead><tr><th></th>' + Array.from({ length: nc }, (_, c) => `<th>${letra(c)}</th>`).join('') + '</tr></thead><tbody>';
+    for (let r = 0; r < nl; r++) {
+      h += `<tr><th>${r + 1}</th>`;
+      for (let c = 0; c < nc; c++) h += `<td contenteditable="true" data-r="${r}" data-c="${c}">${esc(celTexto(ws, r, c))}</td>`;
+      h += '</tr>';
+    }
+    $('#ex-g').innerHTML = h + '</tbody></table>';
+    abas();
+  };
+  desenhar();
+  const g = $('#ex-g');
+  g.addEventListener('focusin', e => { const td = e.target.closest('td[data-r]'); if (td) td.textContent = celEdicao(ED.wb.Sheets[ED.aba], +td.dataset.r, +td.dataset.c); });
+  g.addEventListener('input', e => { if (e.target.closest('td[data-r]')) marcarSujo(); });
+  g.addEventListener('focusout', e => {
+    const td = e.target.closest('td[data-r]'); if (!td) return;
+    const ws = ED.wb.Sheets[ED.aba]; definirCelula(ws, +td.dataset.r, +td.dataset.c, td.textContent);
+    td.textContent = celTexto(ws, +td.dataset.r, +td.dataset.c);
+  });
+  g.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    const td = e.target.closest('td[data-r]'); if (!td) return;
+    const prox = g.querySelector(`td[data-r="${+td.dataset.r + 1}"][data-c="${td.dataset.c}"]`); (prox || td).focus();
+  });
+  $('#ex-tb').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.aba) { ED.aba = b.dataset.aba; desenhar(); return; }
+    const ex = ED.extra[ED.aba] = ED.extra[ED.aba] || { l: 0, c: 0 };
+    if (b.dataset.x === 'linha') ex.l += 5; if (b.dataset.x === 'coluna') ex.c += 2;
+    if (b.dataset.x) desenhar();
+  });
+}
+
+/* ---------- exportar: arquivo editado, PDF, impressão ---------- */
+async function baixarEditado(){
+  const nome = `${baseNome(ED.nome)} (editado).${ED.ext}`;
+  if (ED.formato === 'docx') return salvarBlob(await htmlParaDocx(lerConteudo()), nome);
+  if (ED.formato === 'xlsx') { lerConteudo(); return salvarBlob(new Blob([XLSX.write(ED.wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nome); }
+  return salvarBlob(new Blob([lerConteudo()], { type: 'text/plain;charset=utf-8' }), nome);
+}
+
+function htmlCorpo(){
+  if (ED.formato === 'docx') return limparHTML($('#ed-doc').innerHTML);
+  if (ED.formato === 'xlsx') {
+    return ED.wb.SheetNames.map(n => {
+      const ws = ED.wb.Sheets[n]; if (!ws['!ref']) return `<h3>${esc(n)}</h3><p>(aba vazia)</p>`;
+      const rg = XLSX.utils.decode_range(ws['!ref']); let h = `<h3>${esc(n)}</h3><table><tbody>`;
+      for (let r = 0; r <= Math.min(rg.e.r, MAX_LIN - 1); r++) { h += '<tr>'; for (let c = 0; c <= Math.min(rg.e.c, MAX_COL - 1); c++) h += `<td>${esc(celTexto(ws, r, c))}</td>`; h += '</tr>'; }
+      return h + '</tbody></table>';
+    }).join('');
+  }
+  return `<pre>${esc($('#ed-txt').value)}</pre>`;
+}
+const CSS_DOC = `body{margin:0;color:#111;font:12pt/1.5 Calibri,"Segoe UI",Arial,sans-serif}h1{font-size:20pt}h2{font-size:16pt}h3{font-size:13pt}h1,h2,h3{margin:14pt 0 6pt}p{margin:0 0 8pt}
+table{border-collapse:collapse;width:100%;margin:8pt 0}td,th{border:1px solid #999;padding:4pt 6pt;vertical-align:top;font-size:10.5pt}th{background:#eee}img{max-width:100%}pre{white-space:pre-wrap;word-break:break-word;font:10.5pt/1.45 Consolas,monospace}`;
+const htmlImpressao = () => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(ED.titulo)}</title><style>${CSS_DOC}@page{size:A4 ${ED.formato === 'xlsx' ? 'landscape' : 'portrait'};margin:14mm}</style></head><body>${htmlCorpo()}</body></html>`;
+
+async function gerarPDFBlob(){
+  await carregarLib('html2pdf');
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + (ED.formato === 'xlsx' ? '1100px' : '740px') + ';background:#fff;color:#111';
+  wrap.innerHTML = `<style>${CSS_DOC}</style><div>${htmlCorpo()}</div>`;
+  document.body.appendChild(wrap);
+  try {
+    return await html2pdf().set({
+      margin: [12, 12, 14, 12], image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: ED.formato === 'xlsx' ? 'landscape' : 'portrait' },
+      pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', 'h1', 'h2', 'h3'] }
+    }).from(wrap).outputPdf('blob');
+  } finally { wrap.remove(); }
+}
+
+/* ---------- vincular a relatório de cidade ---------- */
+function vincularRelatorio(){
+  const cids = CIDADES.filter(c => can('ver_' + c.slug));
+  if (!can('gerenciar_relatorios') || !cids.length) return toast('Você não tem permissão para publicar em relatórios de cidades.', true);
+  const d = abrirDialog(`<h3 class="serif" style="font-size:22px;margin-bottom:6px">Vincular a um relatório de cidade</h3>
+    <p style="margin:0 0 12px;color:var(--mu)">Gera o PDF desta edição e o publica na cidade escolhida, onde todos que têm acesso poderão visualizar e baixar.</p>
+    <form id="vf"><div class="row"><label>Cidade<select id="vf-c">${cids.map(c => `<option value="${c.slug}">${esc(c.titulo)}</option>`).join('')}</select></label>
+      <label>Publicar como<select id="vf-k">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}">${t.nome}</option>`).join('')}</select></label></div>
+    <label style="margin-top:10px">Título<input id="vf-t" required maxlength="120" value="${esc(ED.titulo)}"></label>
+    <div class="row" style="margin-top:10px"><label>Data inicial<input id="vf-i" type="date" required value="${hoje()}"></label><label>Data final<input id="vf-f" type="date" required value="${hoje()}"></label></div>
+    <label style="margin-top:10px">Observação (opcional)<input id="vf-o" maxlength="300"></label>
+    <p class="err" id="vf-e" role="alert"></p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn sec" id="vf-x">Cancelar</button><button class="btn" type="submit" id="vf-s">Gerar PDF e publicar</button></div></form>`);
+  $('#vf-x', d).onclick = () => d.close();
+  $('#vf-i', d).addEventListener('change', () => { const f = $('#vf-f', d); f.min = $('#vf-i', d).value; if (f.value < f.min) f.value = f.min; });
+  $('#vf', d).addEventListener('submit', async e => {
+    e.preventDefault();
+    const bt = $('#vf-s', d), er = $('#vf-e', d), slug = $('#vf-c', d).value, tipo = $('#vf-k', d).value, T = TIPOS[tipo], titulo = $('#vf-t', d).value.trim();
+    let path = null;
+    try {
+      if ($('#vf-f', d).value < $('#vf-i', d).value) throw new Error('A data final não pode ser anterior à inicial.');
+      bt.disabled = true; bt.textContent = 'Gerando PDF…';
+      await salvarRascunho(true);
+      const pdf = await gerarPDFBlob();
+      if (pdf.size > 26214400) throw new Error('O PDF gerado passa de 25 MB. Reduza imagens ou divida o documento.');
+      bt.textContent = 'Publicando…';
+      path = `${slug}/${T.pasta}${novoId()}.pdf`;
+      const up = await sb.storage.from(BUCKET).upload(path, pdf, { contentType: 'application/pdf', upsert: false });
+      if (up.error) throw up.error;
+      const ins = await sb.from('relatorios').insert({ cidade: slug, tipo, titulo, data_visita: $('#vf-i', d).value, data_fim: $('#vf-f', d).value,
+        observacao: $('#vf-o', d).value.trim(), arquivo_path: path, nome_arquivo: nomePDF(titulo), tamanho: pdf.size, enviado_por: me.usuario }).select('id').single();
+      if (ins.error) { await sb.storage.from(BUCKET).remove([path]); throw ins.error; }
+      await sb.from('edicoes').update({ relatorio_id: ins.data.id }).eq('id', ED.id);
+      d.close(); toast('Publicado em ' + cid(slug).titulo + '.');
+      if (confirm('Publicado! Abrir agora a lista de "' + T.nome + '" de ' + cid(slug).titulo + '?')) { await salvarRascunho(true); location.hash = '#/cidade/' + slug + '/' + T.rota; }
+    } catch (ex) { er.textContent = ex.message; bt.disabled = false; bt.textContent = 'Gerar PDF e publicar'; }
+  });
+}
+
+/* ---------- meus rascunhos (lista na página Arquivos) ---------- */
+async function listarRascunhos(){
+  const box = $('#rascunhos'); if (!box) return;
+  const { data, error } = await sb.from('edicoes').select('id, titulo, formato, nome_original, status, atualizado_em, relatorio_id').order('atualizado_em', { ascending:false });
+  if (error) { box.innerHTML = ''; return; }
+  if (!data.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="panel"><h3>Meus rascunhos de edição (${data.length})</h3>
+    <div class="t"><table><thead><tr><th>Edição</th><th>Original</th><th>Situação</th><th>Última alteração</th><th>Ações</th></tr></thead><tbody>
+    ${data.map(r => `<tr data-id="${r.id}"><td><b>${esc(r.titulo)}</b></td><td>${esc(r.nome_original)}</td>
+      <td><span class="badge ${r.status === 'finalizado' ? '' : 'warn'}">${r.status === 'finalizado' ? 'Finalizado' : 'Em andamento'}</span>${r.relatorio_id ? ' <span class="badge" style="background:#3498db">Vinculado a relatório</span>' : ''}</td>
+      <td>${new Date(r.atualizado_em).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' })}</td>
+      <td><div class="row"><button class="btn sm" data-r="abrir">Continuar editando</button><button class="btn red sm" data-r="del">Excluir rascunho</button></div></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+  box.onclick = async e => {
+    const b = e.target.closest('button[data-r]'); if (!b) return;
+    const id = b.closest('tr').dataset.id;
+    if (b.dataset.r === 'abrir') location.hash = '#/editor/' + id;
+    if (b.dataset.r === 'del') {
+      if (!confirm('Excluir este rascunho? O arquivo original NÃO é afetado. Relatórios já publicados também permanecem.')) return;
+      const { error } = await sb.from('edicoes').delete().eq('id', id);
+      if (error) return toast(error.message, true);
+      toast('Rascunho excluído.'); listarRascunhos();
+    }
+  };
+}
+
 
 /* ============================================================
    PDF (dashboard e demandas) - abre a janela de impressão do
