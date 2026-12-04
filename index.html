@@ -198,7 +198,7 @@ async function carregarMe(){
     carregarMe.motivo = error ? 'Erro ao consultar seu cadastro: ' + error.message : !data ? 'Seu usuário existe, mas não está cadastrado como operador.' : 'Seu acesso está desativado.';
     await sb.auth.signOut(); me = null; return false;
   }
-  me = data; await carregarCidades(); ociosoUlt = 0; vigiarOciosidade(); return true;
+  me = data; await carregarCidades(); ociosoUlt = 0; vigiarOciosidade(); iniciarVigiaSessao(); return true;
 }
 
 async function carregarCidades(){
@@ -225,6 +225,20 @@ function showLogin(msg){
 }
 
 async function sair(msg){ try { await encerrarEditor(); } catch (e) {} await sb.auth.signOut(); me = null; clearTimeout(ociosoT); location.hash = ''; showLogin(typeof msg === 'string' ? msg : ''); }
+
+// confere se o administrador encerrou as sessões (a cada minuto e ao voltar para a aba)
+let vigiaT = null, vigiaUlt = 0;
+async function checarSessao(){
+  if (!me || !sb) return;
+  vigiaUlt = Date.now();
+  const { data, error } = await sb.rpc('sessao_valida');
+  if (!error && data === false && me) sair('Sua sessão foi encerrada pelo administrador. Entre novamente.');
+}
+function iniciarVigiaSessao(){
+  if (vigiaT) return;
+  vigiaT = setInterval(checarSessao, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - vigiaUlt > 15000) checarSessao(); });
+}
 
 // encerra a sessão após 30 minutos sem uso (computadores compartilhados)
 const OCIOSO_MIN = 30; let ociosoT, ociosoUlt = 0;
@@ -1865,6 +1879,9 @@ async function abaOperadores(){
     <label>Perfil<select id="np" required>${opt()}</select></label>
     <button class="btn" type="submit">Cadastrar</button></form>
     <p style="margin:10px 0 0;color:var(--mu)">A senha inicial é <b>${SENHA_PADRAO}</b>. No primeiro acesso o operador será obrigado a trocá-la.</p></div>
+    <div class="panel"><h3>Sessões ativas</h3>
+    <p style="margin:0 0 10px;color:var(--mu)">Desconecta todos os operadores de uma vez. Todos precisarão entrar de novo com usuário e senha (útil se um aparelho foi perdido ou em caso de suspeita de acesso indevido).</p>
+    <button class="btn red" id="bsess">Encerrar todas as sessões</button></div>
     <div class="panel"><h3>Operadores cadastrados (${ops.length})</h3><div class="t"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
     ${ops.map(o => `<tr data-id="${o.id}"><td>${esc(o.usuario)}</td><td>${esc(o.nome)}</td>
       <td><select data-a="perfil" ${o.id===me.id?'disabled':''}>${opt(o.perfil_id)}</select></td>
@@ -1873,6 +1890,23 @@ async function abaOperadores(){
       ${o.id===me.id ? '' : `<button class="btn sec sm" data-a="ativo" data-v="${o.ativo?0:1}">${o.ativo?'Desativar':'Ativar'}</button><button class="btn red sm" data-a="excluir">Excluir</button>`}</div></td></tr>`).join('')}
     </tbody></table></div></div>`;
 
+  $('#bsess').addEventListener('click', () => {
+    const d = abrirDialog(`<h3 class="serif" style="font-size:22px;margin-bottom:8px">Encerrar todas as sessões?</h3>
+      <p style="margin:0 0 12px">Todos os operadores serão desconectados agora e terão de fazer login novamente. Quem estiver editando algo pode perder o que não foi salvo.</p>
+      <label style="display:flex;flex-direction:row;gap:8px;align-items:center;font-weight:400"><input type="checkbox" class="chk" id="se-m" checked> Manter a minha sessão (não me desconectar)</label>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" id="se-c">Cancelar</button><button class="btn red" id="se-o">Encerrar sessões</button></div>`);
+    $('#se-c', d).onclick = () => d.close();
+    $('#se-o', d).onclick = async () => {
+      const manter = $('#se-m', d).checked; $('#se-o', d).disabled = true;
+      try {
+        const { data, error } = await sb.rpc('encerrar_todas_sessoes', { p_manter_minha: manter });
+        if (error) throw error;
+        d.close();
+        if (manter) { await sb.auth.refreshSession(); toast(`Sessões encerradas (${data}). Os operadores precisarão entrar novamente.`); }
+        else sair('Todas as sessões foram encerradas. Entre novamente.');
+      } catch (er) { toast('Não foi possível encerrar: ' + er.message, true); $('#se-o', d).disabled = false; }
+    };
+  });
   $('#nf').addEventListener('submit', async e => {
     e.preventDefault();
     try { await adm({ action:'criar', usuario:$('#nu').value, nome:$('#nn').value, perfil_id:$('#np').value }); toast('Operador cadastrado.'); abaOperadores(); }
